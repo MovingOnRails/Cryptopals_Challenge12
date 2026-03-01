@@ -52,6 +52,8 @@ int main(int argc, char* argv[]){
     //-------------------------------------------------
 
     int maxMessageLength = 20;
+    int previousCiphertextLength = getCiphertextLengthAES128(1+138);
+    int blockSize = 0;
     for(int i=1;i<maxMessageLength;i++){
         totalMessage = calloc(i+postMessageLength, sizeof(unsigned char));
         for(int j=0;j<i;j++){
@@ -59,12 +61,28 @@ int main(int argc, char* argv[]){
         }
         memcpy(totalMessage+i,postMessage,138);
 
-        unsigned char ciphertext = aes_ecb_encrypt(totalMessage,i+138,key);
+        unsigned char* ciphertext = aes_ecb_encrypt(totalMessage,i+138,key);
         int ciphertextLength = getCiphertextLengthAES128(i+138);
-        printf("message_size: %i || ciphertext_length: %d\n",(i+138),ciphertextLength);
+        if(ciphertextLength != previousCiphertextLength){
+            printf("block size found!: %d\n", ciphertextLength - previousCiphertextLength);
+            blockSize = ciphertextLength - previousCiphertextLength;
+            break;
+        }
+        previousCiphertextLength = ciphertextLength;
         free(totalMessage);
     }
 
+    // Craft a message that has the block size repeated 4 times and full of As
+
+    int totalMessageLength = blockSize*4+138;
+    totalMessage = calloc(totalMessageLength,sizeof(unsigned char));
+    for(int i=0;i<blockSize*4;i++){
+        totalMessage[i] = 'A';
+    }
+    memcpy(totalMessage+blockSize*4,postMessage,138);
+    unsigned char* ciphertext = aes_ecb_encrypt(totalMessage,totalMessageLength,key);
+    int ciphertextLength = getCiphertextLengthAES128(totalMessageLength);
+    detectECBvsCBC(ciphertext, ciphertextLength);
 
 
 
