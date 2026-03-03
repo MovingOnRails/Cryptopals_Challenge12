@@ -129,50 +129,68 @@ int main(int argc, char* argv[]){
     unsigned char* recovered = malloc(totalLength);
     int recoveredCount = 0;
 
-    while(recoveredCount<totalLength){
+    while (recoveredCount < totalLength) {
+    // 1. Calculate how much padding we need to push the target byte 
+    // to the end of the 16-byte block
+    size_t prefixLength = BLOCK_SIZE - (recoveredCount % BLOCK_SIZE) - 1;
+    size_t blockIndex = recoveredCount / BLOCK_SIZE;
 
-        size_t blockIndex = recoveredCount/BLOCK_SIZE;
-        /* Ax7 U0              prefixLen = 8 - 0%8 - 1 = 7
-        *  Ax6 U0 U1           prefixLen = 8 - 1%8 - 1 = 6
-        *  ...
-        *  Ax1 U0U1U2U3U4U5U6  prefixLen = 8 - 6%8 - 1 = 1
-        *  U0 ... U7 =         prefixLen = 8 - 7%8 - 1 = 0
-        */
-        size_t prefixLength = BLOCK_SIZE- (recoveredCount%BLOCK_SIZE) - 1;
+    unsigned char byteFound = 0;
+    bool match = false;
 
-
-        unsigned char* craftedMessage = calloc(prefixLength+1,sizeof(unsigned char));
-        memset(craftedMessage,'A',prefixLength);
-
-        // AAAAAAA X
-        // AAAAAAU X
-        memcpy(craftedMessage+prefixLength,recovered,BLOCK_SIZE-prefixLength-1);
-
-        unsigned char dict[256][BLOCK_SIZE];
-        for(int i=0;i<256;i++){
-            craftedMessage[15] = i;
-            int tmp1=0;
-            unsigned char* ciphertext = oracle(craftedMessage, 16, &tmp1);
-            memcpy(dict[i],ciphertext+BLOCK_SIZE*blockIndex,BLOCK_SIZE);
-            free(ciphertext);
+    // 2. The Dictionary Phase
+    // We create a block that looks like: [Padding] + [Already Recovered] + [Guess]
+    unsigned char* dictInput = calloc(BLOCK_SIZE, 1);
+    
+    // Fill the buffer with the last 15 bytes of "known" context
+    // This shifts as we move through the message
+    for (int i = 0; i < 256; i++) {
+        // Construct the input: 
+        // If we have "ABC", and we want the 4th byte, input is "AAAAAAAAAAAAABC" + guess
+        int paddingStart = (recoveredCount < BLOCK_SIZE) ? (BLOCK_SIZE - 1 - recoveredCount) : 0;
+        memset(dictInput, 'A', paddingStart);
+        
+        // Fill in what we know so far
+        int knownsToCopy = (recoveredCount < BLOCK_SIZE) ? recoveredCount : BLOCK_SIZE - 1;
+        if (knownsToCopy > 0) {
+            memcpy(dictInput + paddingStart, recovered + recoveredCount - knownsToCopy, knownsToCopy);
         }
-        free(craftedMessage);
-        unsigned char* craftedMessage2 = calloc(prefixLength+1,sizeof(unsigned char));
-        memset(craftedMessage2,'A',prefixLength);
+        
+        // Add the guess at the very end of the block
+        dictInput[BLOCK_SIZE - 1] = (unsigned char)i;
 
-        unsigned char byte;
-        int tmp2 = 0;
-        unsigned char* ciphertext = oracle(craftedMessage2, 15, &tmp2);
-        for(int i=0;i<256;i++){
-            if(blockEquals(ciphertext+(BLOCK_SIZE*blockIndex),dict[i])){
-                byte = i;
-                break;
-            }
+        int outLen = 0;
+        unsigned char* dictCipher = oracle(dictInput, BLOCK_SIZE, &outLen);
+        
+        // 3. The Challenge Phase
+        // Now ask the oracle to encrypt just the padding
+        unsigned char* challengeInput = calloc(prefixLength, 1);
+        memset(challengeInput, 'A', prefixLength);
+        
+        int challengeLen = 0;
+        unsigned char* challengeCipher = oracle(challengeInput, prefixLength, &challengeLen);
+
+        // Compare the target block from the challenge with our dictionary block
+        if (blockEquals(dictCipher, challengeCipher + (blockIndex * BLOCK_SIZE))) {
+            byteFound = (unsigned char)i;
+            match = true;
+            free(dictCipher);
+            free(challengeCipher);
+            free(challengeInput);
+            break; 
         }
-        recovered[recoveredCount] = byte;
-        recoveredCount++;
 
+        free(dictCipher);
+        free(challengeCipher);
+        free(challengeInput);
     }
+
+    if (!match) break; // End of string or padding reached
+
+    recovered[recoveredCount] = byteFound;
+    recoveredCount++;
+    printf("%c", byteFound); // Print as we go!
+}
     
     return 0;
 }
