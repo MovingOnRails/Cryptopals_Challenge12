@@ -1,11 +1,41 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdbool.h>
 
 #include "./base64.c"
 #include "../Challenge10/aes.c"
 
+bool blocksEqual(unsigned char* a, unsigned char* b){
+    int BLOCK_SIZE = 16;
+    return memcmp(a, b, BLOCK_SIZE) == 0;
+}
+
 unsigned char key[16] = "YELLOW SUBMARINE";
+
+unsigned char* oracle(unsigned char* message, int messageLength, int* ciphertextLength){
+
+    unsigned char postMessageBase64[185] = "Um9sbGluJyBpbiBteSA1LjAKV2l0aCBteSByYWctdG9wIGRvd24gc28gbXkgaGFpciBjYW4gYmxvdwpUaGUgZ2lybGllcyBvbiBzdGFuZGJ5IHdhdmluZyBqdXN0IHRvIHNheSBoaQpEaWQgeW91IHN0b3A/IE5vLCBJIGp1c3QgZHJvdmUgYnkK\0";
+
+    int postMessageLength = getRawByteLengthFromBase64String(postMessageBase64);
+    unsigned char* totalMessage = malloc(messageLength+postMessageLength);
+
+    unsigned char* postMessage = convertBase64ToRawBytes(postMessageBase64);
+
+    memcpy(totalMessage, message, messageLength);
+    memcpy(totalMessage+messageLength, postMessage,postMessageLength);
+
+    unsigned char* result = aes_ecb_encrypt(totalMessage, messageLength+postMessageLength,key);
+
+    *ciphertextLength = getCiphertextLengthAES128(messageLength + postMessageLength);
+
+    return result;
+}
+
+bool blockEquals(unsigned char* a, unsigned char* b){
+    int blockSize = 16;
+    return memcmp(a,b,blockSize) == 0;
+}
 
 int main(int argc, char* argv[]){
 
@@ -84,7 +114,54 @@ int main(int argc, char* argv[]){
     int ciphertextLength = getCiphertextLengthAES128(totalMessageLength);
     detectECBvsCBC(ciphertext, ciphertextLength);
 
+    // TODO make a dictionary with every char the same and the last character changed to match the 256 ascii values.
+    // After doing that craft a message with one less byte to complete the block
+    // Match the first byte of the postMessage to the key the dictionary has
+
+    int BLOCK_SIZE = 16;
+
+    int totalLength = 0;
+    int recoveredLength = 0;
+
+    unsigned char* tmp = oracle((unsigned char*)"\0",0,&totalLength);
+    free(tmp);
+    
+    unsigned char* recovered = malloc(totalLength);
+    int recoveredCount = 0;
+
+    while(recoveredCount<totalLength){
+
+        size_t blockIndex = recoveredCount/BLOCK_SIZE;
 
 
+        unsigned char* craftedMessage = calloc(17,sizeof(unsigned char));
+        memset(craftedMessage,'A',15);
+
+        unsigned char dict[256][BLOCK_SIZE];
+        for(int i=0;i<256;i++){
+            craftedMessage[15] = i;
+            int tmp1=0;
+            unsigned char* ciphertext = oracle(craftedMessage, 16, &tmp1);
+            memcpy(dict[i],ciphertext+BLOCK_SIZE*blockIndex,BLOCK_SIZE);
+            free(ciphertext);
+        }
+        free(craftedMessage);
+        unsigned char* craftedMessage2 = calloc(17,sizeof(unsigned char));
+        memset(craftedMessage2,'A',15);
+
+        unsigned char byte;
+        int tmp2 = 0;
+        unsigned char* ciphertext = oracle(craftedMessage2, 15, &tmp2);
+        for(int i=0;i<256;i++){
+            if(blockEquals(ciphertext+(BLOCK_SIZE*blockIndex),dict[i])){
+                byte = i;
+                break;
+            }
+        }
+        recovered[recoveredCount] = byte;
+        recoveredCount++;
+
+    }
+    
     return 0;
 }
