@@ -132,10 +132,21 @@ int main(int argc, char* argv[]){
     while(recoveredCount<totalLength){
 
         size_t blockIndex = recoveredCount/BLOCK_SIZE;
+        /* Ax7 U0              prefixLen = 8 - 0%8 - 1 = 7
+        *  Ax6 U0 U1           prefixLen = 8 - 1%8 - 1 = 6
+        *  ...
+        *  Ax1 U0U1U2U3U4U5U6  prefixLen = 8 - 6%8 - 1 = 1
+        *  U0 ... U7 =         prefixLen = 8 - 7%8 - 1 = 0
+        */
+        size_t prefixLength = BLOCK_SIZE- (recoveredCount%BLOCK_SIZE) - 1;
 
 
-        unsigned char* craftedMessage = calloc(17,sizeof(unsigned char));
-        memset(craftedMessage,'A',15);
+        unsigned char* craftedMessage = calloc(prefixLength+1,sizeof(unsigned char));
+        memset(craftedMessage,'A',prefixLength);
+
+        // AAAAAAA X
+        // AAAAAAU X
+        memcpy(craftedMessage+prefixLength,recovered,BLOCK_SIZE-prefixLength-1);
 
         unsigned char dict[256][BLOCK_SIZE];
         for(int i=0;i<256;i++){
@@ -146,8 +157,8 @@ int main(int argc, char* argv[]){
             free(ciphertext);
         }
         free(craftedMessage);
-        unsigned char* craftedMessage2 = calloc(17,sizeof(unsigned char));
-        memset(craftedMessage2,'A',15);
+        unsigned char* craftedMessage2 = calloc(prefixLength+1,sizeof(unsigned char));
+        memset(craftedMessage2,'A',prefixLength);
 
         unsigned char byte;
         int tmp2 = 0;
