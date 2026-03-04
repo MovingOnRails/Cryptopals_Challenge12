@@ -120,22 +120,17 @@ int main(int argc, char* argv[]){
 
     int BLOCK_SIZE = 16;
 
+    
     int totalLength = 0;
-    int recoveredLength = 0;
-
     unsigned char* tmp = oracle((unsigned char*)"\0",0,&totalLength);
     free(tmp);
     
     unsigned char* recovered = malloc(totalLength);
     int recoveredCount = 0;
-
+    
     while(recoveredCount<totalLength){
-        size_t prefixLength = BLOCK_SIZE - (recoveredCount%BLOCK_SIZE) -1;
-        size_t blockIndex = recoveredCount/BLOCK_SIZE;
-
-        unsigned char byteFound = 0;
-        bool match = false;
-
+    
+        // Prepare the crafted strings that will be completing the dictionary
         unsigned char* dictInput = calloc(BLOCK_SIZE,1);
 
         int paddingStart = (recoveredCount < BLOCK_SIZE) ? BLOCK_SIZE -1- recoveredCount : 0;
@@ -146,31 +141,46 @@ int main(int argc, char* argv[]){
             memcpy(dictInput+paddingStart, recovered + recoveredCount - knownsToCopy,knownsToCopy);
         }
 
+        // Fill the dictionary with the result of using the oracle over the crafted strings
+        unsigned char dictionary[256][BLOCK_SIZE];
         for(int i=0;i<256;i++){
             dictInput[BLOCK_SIZE -1] = (unsigned char)i;
 
-            int tmp1 = 0;
+            int tmp1=0;
             unsigned char* dictCipher = oracle(dictInput, BLOCK_SIZE, &tmp1);
 
-            unsigned char* challengeInput = calloc(prefixLength, 1);
-            memset(challengeInput, 'A', prefixLength);
+            memcpy(dictionary[i], dictCipher, BLOCK_SIZE);
 
-            int challengeLen = 0;
-            unsigned char* challengeCipher = oracle(challengeInput,prefixLength,&challengeLen);
+            free(dictCipher);
+        }
+        free(dictInput);
 
-            if(blocksEqual(dictCipher, challengeCipher+(blockIndex * BLOCK_SIZE))){
+
+        // Challenge the oracle with the prefix of 'A's 
+        size_t prefixLength = BLOCK_SIZE - (recoveredCount%BLOCK_SIZE) -1;
+        size_t blockIndex = recoveredCount/BLOCK_SIZE;
+
+        unsigned char* challengeInput = calloc(prefixLength, 1);
+        memset(challengeInput, 'A', prefixLength);
+
+        int challengeLen=0;
+        unsigned char* challengeCipher = oracle(challengeInput, prefixLength, &challengeLen);
+
+        unsigned char byteFound = 0x00;
+
+        // Compare the challenged ciphertext with the stored ciphertext in the dictionary
+        // If the ciphertext is equal we have a byte deciphered
+        for(int i=0;i<256;i++){
+            if(blocksEqual(dictionary[i], challengeCipher+(blockIndex*BLOCK_SIZE))){
                 byteFound = (unsigned char)i;
-                match = true;
-                free(dictCipher);
-                free(challengeInput);
-                free(challengeCipher);
+                printf("%c",byteFound);
                 break;
             }
         }
-        if(!match)break;
+        free(challengeCipher);
+        free(challengeInput);
         recovered[recoveredCount] = byteFound;
         recoveredCount++;
-        printf("%c",byteFound);
     }
     
     return 0;

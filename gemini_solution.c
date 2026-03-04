@@ -1,3 +1,6 @@
+
+// This solution does things that could do outside of the for(int i=0; i<256) in the loop. I've programmed it so that doesn't happen
+
 while (recoveredCount < totalLength) {
     // 1. Calculate how much padding we need to push the target byte 
     // to the end of the 16-byte block
